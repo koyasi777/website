@@ -79,7 +79,7 @@ const files = [
       </div>
       <div class="mz-install__notice" role="note" aria-label="インストール前の確認事項">
         <p class="mz-install__notice-heading">インストール時に警告が表示される場合があります</p>
-        <p>現在公開しているMozkey v1.0.0のインストーラーは、Windows版がコード署名されておらず、macOS版もApple Developer IDによる署名・公証が行われていません。</p>
+        <p>現在公開しているMozkey <span data-mz-install-version>{distribution.version}</span>のインストーラーは、Windows版がコード署名されておらず、macOS版もApple Developer IDによる署名・公証が行われていません。</p>
         <p>そのため、インストール時にOSのセキュリティ警告が表示される場合があります。</p>
         <p>このページのダウンロードボタンからインストーラーを入手できます。警告が表示された場合は、以下のOS別の手順をご確認ください。</p>
         <p class="mz-install__notice-critical"><strong>重要：</strong>マルウェア検出やファイル破損の警告が表示された場合は、実行しないでください。OSの保護機能全体を無効化する必要はありません。</p>
@@ -127,7 +127,7 @@ const files = [
 
 <script>
   // The site uses its own Cloudflare API endpoint; no user IP / UA is sent to GitHub.
-  // SSR contains a verified v1.0.0 fallback, so downloads remain available without JS.
+  // SSR contains a verified release fallback, so downloads remain available without JS.
   type DownloadKey = "windows-x64" | "windows-arm64" | "macos";
   type AssetKey = "windowsX64" | "windowsArm64" | "macosUniversal";
   type ReleaseAsset = { name: string; url: string; size: number; sha256: string };
@@ -152,7 +152,8 @@ const files = [
   const recommendDesc = document.querySelector<HTMLElement>("[data-mz-recommend-desc]");
   const recommendLabel = document.querySelector<HTMLElement>("[data-mz-recommend-label]");
   const releaseStatus = document.querySelector<HTMLElement>("[data-mz-release-status]");
-  let activeVersion = document.querySelector<HTMLElement>("[data-mz-file-version]")?.textContent?.trim() || "v1.0.0";
+  const fallbackVersion = document.querySelector<HTMLElement>("[data-mz-file-version]")?.textContent?.trim() || "";
+  let activeVersion = fallbackVersion;
   const cards: { key: DownloadKey; assetKey: AssetKey; label: string }[] = [
     { key: "windows-x64", assetKey: "windowsX64", label: "Windows x64" },
     { key: "windows-arm64", assetKey: "windowsArm64", label: "Windows ARM64" },
@@ -265,11 +266,13 @@ const files = [
       if (checksums) checksums.href = release.checksumsUrl;
       if (notes) notes.href = release.releaseUrl;
       activeVersion = release.version;
+      const installVersion = document.querySelector<HTMLElement>("[data-mz-install-version]");
+      if (installVersion) installVersion.textContent = activeVersion;
       if (recommendTitle) recommendTitle.textContent = `Mozkey ${release.version}`;
       setStatus(release.stale === true ? `最後に確認できた正式版 ${release.version} を表示しています（GitHub公開日：${publishedText}・日本時間）。最新情報は一時的に確認できていません。` : `最新の正式版 ${release.version} を確認しました（GitHub公開日：${publishedText}・日本時間）。新しい正式リリースは反映までしばらくかかる場合があります。`);
     } catch {
       // Keep the dated, verified fallback; never claim it is the latest published release.
-      setStatus("最新の配布情報を確認できませんでした。現在はサイトに保存されたv1.0.0の情報を表示しています。最新情報はGitHub Releasesをご確認ください。");
+      setStatus(`最新の配布情報を確認できませんでした。現在はサイトに保存された${fallbackVersion ? `${fallbackVersion}の` : ""}情報を表示しています。最新情報はGitHub Releasesをご確認ください。`);
     }
   }
 
