@@ -1,6 +1,7 @@
 import { serveMozkey, refreshMozkey } from "./mozkey-gh-runtime.mjs";
+import { serveMozkeyPage } from "./mozkey-page-runtime.mjs";
 import { servePublicSponsors, refreshPublicSponsors } from "./mozkey-sponsors-runtime.mjs";
-// API-only Worker for Mozkey release metadata. Other requests preserve Astro's static assets.
+// Mozkey metadata API and release HTML rendering. Other static assets are unchanged.
 const REPO = "koyasi777/mozkey";
 const GH_DOWNLOAD_ROOT = `https://github.com/${REPO}/releases/download/`;
 // Accept the current explicit Windows filenames and the v1.0.0 legacy names.
@@ -67,7 +68,12 @@ export default {
     const kind = pathname === "/api/mozkey/release" ? "release" :
       pathname === "/api/mozkey/stats" ? "stats" : null;
     const isSponsors = pathname === "/api/mozkey/sponsors";
-    if (!kind && !isSponsors) return env.ASSETS.fetch(request);
+    if (!kind && !isSponsors) {
+      if (request.method === "GET" && ["/mozkey", "/mozkey/", "/mozkey/index", "/mozkey/index.html"].includes(pathname)) {
+        return serveMozkeyPage(request, env);
+      }
+      return env.ASSETS.fetch(request);
+    }
     if (request.method !== "GET") {
       return new Response("Method Not Allowed", {
         status: 405, headers: { Allow: "GET", "Cache-Control": "no-store" },

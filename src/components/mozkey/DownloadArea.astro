@@ -120,26 +120,15 @@ const files = [
     <div class="mz-dl__footnotes">
       <p>Windows向けMSIは現在未署名です。macOSでもセキュリティ確認が必要な場合があります。OSの保護機能全体を無効化しないでください。 <a href={links.signing} target="_blank" rel="noopener noreferrer">署名ポリシー ↗</a></p>
       <p>配布元はMozkey公式GitHub Releasesです。<a href={distribution.checksumsUrl} data-mz-checksums>SHA-256チェックサムを確認 ↗</a> <span aria-hidden="true">·</span> <a href={links.releases} data-mz-release-notes target="_blank" rel="noopener noreferrer">リリースノート ↗</a></p>
-      <p data-mz-release-status role="status" aria-live="polite">最新リリースを確認しています。JavaScriptが無効な場合は、サイトに保存された{distribution.version}の配布情報を表示します。</p>
+      <p><a href={links.releases + "/latest"}>GitHubで最新の正式版を確認 ↗</a></p>
+      <p data-mz-release-status role="status" aria-live="polite">サイトに保存された正式版 {distribution.version} の配布情報です。最新の正式版かどうかは確認できていません。</p>
     </div>
   </div>
 </section>
 
 <script>
-  // The site uses its own Cloudflare API endpoint; no user IP / UA is sent to GitHub.
-  // SSR contains a verified release fallback, so downloads remain available without JS.
+  // Release metadata is rendered by the Worker. JavaScript only enhances platform selection.
   type DownloadKey = "windows-x64" | "windows-arm64" | "macos";
-  type AssetKey = "windowsX64" | "windowsArm64" | "macosUniversal";
-  type ReleaseAsset = { name: string; url: string; size: number; sha256: string };
-  type LatestRelease = {
-    version: string;
-    publishedAt: string;
-    checkedAt: string;
-    stale?: boolean;
-    releaseUrl: string;
-    checksumsUrl: string;
-    assets: Record<AssetKey, ReleaseAsset>;
-  };
   type UAData = {
     platform?: string;
     getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string; bitness?: string }>;
@@ -151,130 +140,12 @@ const files = [
   const recommendTitle = document.querySelector<HTMLElement>("[data-mz-recommend-title]");
   const recommendDesc = document.querySelector<HTMLElement>("[data-mz-recommend-desc]");
   const recommendLabel = document.querySelector<HTMLElement>("[data-mz-recommend-label]");
-  const releaseStatus = document.querySelector<HTMLElement>("[data-mz-release-status]");
-  const fallbackVersion = document.querySelector<HTMLElement>("[data-mz-file-version]")?.textContent?.trim() || "";
-  let activeVersion = fallbackVersion;
-  const cards: { key: DownloadKey; assetKey: AssetKey; label: string }[] = [
-    { key: "windows-x64", assetKey: "windowsX64", label: "Windows x64" },
-    { key: "windows-arm64", assetKey: "windowsArm64", label: "Windows ARM64" },
-    { key: "macos", assetKey: "macosUniversal", label: "macOS Universal" },
+  const activeVersion = document.querySelector<HTMLElement>("[data-mz-file-version]")?.textContent?.trim() || "";
+  const cards: { key: DownloadKey; label: string }[] = [
+    { key: "windows-x64", label: "Windows x64" },
+    { key: "windows-arm64", label: "Windows ARM64" },
+    { key: "macos", label: "macOS Universal" },
   ];
-
-  function isRelease(value: unknown): value is LatestRelease {
-    if (!value || typeof value !== "object") return false;
-    const release = value as Record<string, unknown>;
-    if (typeof release.version !== "string" || !/^v\d+\.\d+\.\d+$/.test(release.version)) return false;
-    if (typeof release.publishedAt !== "string" || !Number.isFinite(Date.parse(release.publishedAt)) ||
-        typeof release.checkedAt !== "string") return false;
-    if (!release.assets || typeof release.assets !== "object") return false;
-    const base = `https://github.com/koyasi777/mozkey/releases/download/${release.version}/`;
-    const assets = release.assets as Record<string, unknown>;
-    for (const item of cards) {
-      const asset = assets[item.assetKey] as Record<string, unknown> | undefined;
-      const suffixes = item.assetKey === "windowsX64" ? ["windows_x64.msi", "x64.msi"] :
-        item.assetKey === "windowsArm64" ? ["windows_arm64.msi", "arm64.msi"] : ["macos_universal.pkg"];
-      const allowedNames = suffixes.map((suffix) => `Mozkey_${release.version}_${suffix}`);
-      if (!asset || typeof asset.name !== "string" || !allowedNames.includes(asset.name) ||
-          asset.url !== base + asset.name ||
-          typeof asset.size !== "number" || asset.size <= 0 || !Number.isFinite(asset.size) ||
-          typeof asset.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(asset.sha256)) return false;
-    }
-    return release.checksumsUrl === base + "SHA256SUMS.txt" &&
-      release.releaseUrl === `https://github.com/koyasi777/mozkey/releases/tag/${release.version}`;
-  }
-
-  function isWithinThreeMonthsOfReleaseJST(publishedAt: string): boolean {
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Tokyo", year: "numeric", month: "numeric", day: "numeric",
-    });
-    const calendarDay = (value: Date) => {
-      const parts = formatter.formatToParts(value);
-      const number = (type: string): number => Number(parts.find((part) => part.type === type)?.value);
-      return { year: number("year"), month: number("month"), day: number("day") };
-    };
-    const published = calendarDay(new Date(publishedAt));
-    const today = calendarDay(new Date());
-    const start = Date.UTC(published.year, published.month - 1, published.day);
-    const current = Date.UTC(today.year, today.month - 1, today.day);
-    const expiryMonth = new Date(Date.UTC(published.year, published.month - 1 + 3, 1));
-    const expiryYear = expiryMonth.getUTCFullYear();
-    const expiryMonthIndex = expiryMonth.getUTCMonth();
-    const lastDay = new Date(Date.UTC(expiryYear, expiryMonthIndex + 1, 0)).getUTCDate();
-    const expiry = Date.UTC(expiryYear, expiryMonthIndex, Math.min(published.day, lastDay));
-    return current >= start && current < expiry;
-  }
-
-  function setStatus(text: string): void {
-    if (releaseStatus) releaseStatus.textContent = text;
-  }
-
-  function showFallbackReleaseBadges(): void {
-    // The build-time release date is verified independently of the live API.
-    // Never infer that this fallback is the latest published release.
-    const publishedAt = document.querySelector<HTMLElement>(".mz-download")?.dataset.mzFallbackPublished;
-    if (!publishedAt || !Number.isFinite(Date.parse(publishedAt))) return;
-    const isNew = isWithinThreeMonthsOfReleaseJST(publishedAt);
-    document.querySelectorAll<HTMLElement>("[data-mz-card-new]").forEach((badge) => {
-      badge.hidden = !isNew;
-    });
-  }
-
-  async function updateRelease(): Promise<void> {
-    try {
-      const response = await fetch("/api/mozkey/release", { cache: "no-store", headers: { Accept: "application/json" } });
-      if (!response.ok) throw new Error("Latest release unavailable");
-      const remote: unknown = await response.json();
-      if (!isRelease(remote)) throw new Error("Unexpected release response");
-      const release = remote;
-      const publishedText = new Intl.DateTimeFormat("ja-JP", {
-        timeZone: "Asia/Tokyo", year: "numeric", month: "numeric", day: "numeric",
-      }).format(new Date(release.publishedAt));
-      const isNew = isWithinThreeMonthsOfReleaseJST(release.publishedAt);
-
-      // Validate all assets BEFORE mutating links to avoid mixed versions.
-      for (const item of cards) {
-        const card = document.querySelector<HTMLElement>(`[data-mz-platform="${item.key}"]`);
-        const link = card?.querySelector<HTMLAnchorElement>("[data-mz-file]");
-        if (!card || !link || !card.querySelector("[data-mz-card-published]") ||
-            !card.querySelector("[data-mz-card-release-date]") ||
-            !card.querySelector("[data-mz-card-new]")) throw new Error("Missing download card metadata");
-      }
-      for (const item of cards) {
-        const card = document.querySelector<HTMLElement>(`[data-mz-platform="${item.key}"]`)!;
-        const asset = release.assets[item.assetKey];
-        const link = card.querySelector<HTMLAnchorElement>("[data-mz-file]")!;
-        link.href = asset.url;
-        link.setAttribute("aria-label", `${item.label}版 Mozkey ${release.version} をダウンロード`);
-        const version = card.querySelector<HTMLElement>("[data-mz-file-version]");
-        const size = card.querySelector<HTMLElement>("[data-mz-file-size]");
-        const name = card.querySelector<HTMLElement>("[data-mz-file-name]");
-        const sha256 = card.querySelector<HTMLElement>("[data-mz-file-sha256]");
-        if (version) version.textContent = release.version;
-        if (size) size.textContent = `${Math.round(asset.size / (1024 * 1024))} MB`;
-        if (name) name.textContent = asset.name;
-        if (sha256) sha256.textContent = asset.sha256;
-        const published = card.querySelector<HTMLElement>("[data-mz-card-published]")!;
-        const publishedDate = card.querySelector<HTMLTimeElement>("[data-mz-card-release-date]")!;
-        const newBadge = card.querySelector<HTMLElement>("[data-mz-card-new]")!;
-        publishedDate.dateTime = release.publishedAt;
-        publishedDate.textContent = publishedText;
-        published.hidden = false;
-        newBadge.hidden = !isNew;
-      }
-      const checksums = document.querySelector<HTMLAnchorElement>("[data-mz-checksums]");
-      const notes = document.querySelector<HTMLAnchorElement>("[data-mz-release-notes]");
-      if (checksums) checksums.href = release.checksumsUrl;
-      if (notes) notes.href = release.releaseUrl;
-      activeVersion = release.version;
-      const installVersion = document.querySelector<HTMLElement>("[data-mz-install-version]");
-      if (installVersion) installVersion.textContent = activeVersion;
-      if (recommendTitle) recommendTitle.textContent = `Mozkey ${release.version}`;
-      setStatus(release.stale === true ? `最後に確認できた正式版 ${release.version} を表示しています（GitHub公開日：${publishedText}・日本時間）。最新情報は一時的に確認できていません。` : `最新の正式版 ${release.version} を確認しました（GitHub公開日：${publishedText}・日本時間）。新しい正式リリースは反映までしばらくかかる場合があります。`);
-    } catch {
-      // Keep the dated, verified fallback; never claim it is the latest published release.
-      setStatus(`最新の配布情報を確認できませんでした。現在はサイトに保存された${fallbackVersion ? `${fallbackVersion}の` : ""}情報を表示しています。最新情報はGitHub Releasesをご確認ください。`);
-    }
-  }
 
   async function detectPlatform(): Promise<{ key: DownloadKey | null; message: string }> {
     const ua = navigator.userAgent || "";
@@ -308,10 +179,6 @@ const files = [
   }
 
   async function initDownloads(): Promise<void> {
-    // Show the known release badge even when the live API is unavailable.
-    showFallbackReleaseBadges();
-    // Release metadata first: the direct CTA must never point to the old version after a successful refresh.
-    await updateRelease();
     const result = await detectPlatform();
     if (recommendDesc) recommendDesc.textContent = result.message;
     if (!result.key) return;

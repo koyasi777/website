@@ -49,6 +49,13 @@ async function loadSaved(env, kind) {
   }
 }
 
+// Page rendering uses only the validated KV snapshot; never fetch GitHub per page view.
+export async function readMozkeyReleaseSnapshot(env) {
+  const data = await loadSaved(env, "release");
+  if (!data) return null;
+  return { ...data, stale: Date.now() - Date.parse(data.checkedAt) > MAX_STALE_AGE.release };
+}
+
 async function saveValidated(env, kind, data) {
   if (!hasKV(env) || !validData(kind, data)) return;
   try {
